@@ -211,6 +211,32 @@ The sources of truth are the
 See [Operations](./05-operations.md#media-index-preparation-and-rollout) for
 index preparation, migration verification, and gallery activation.
 
+## Dictionary Lemma Lookup and Correction
+
+The [dictionary reliability rollout](https://github.com/ElectronicBabylonianLiterature/ebl-api/pull/851)
+adds two routes:
+
+- `POST /words/batch` is a public read that accepts `{"ids": [...]}` with up
+  to 200 nonempty string IDs, each at most 1,024 characters. It matches IDs
+  exactly, omits missing and repeated IDs, and returns an array of word
+  records. Invalid payloads return HTTP 400. The legacy
+  `GET /words?lemmas={comma-separated}` remains available.
+- `POST /words/correct-proper-noun` requires `write:words`. It accepts
+  `id`, `expectedLemma`, and the new `lemma` as strings. It trims and
+  normalizes the new spelling to NFC and returns the saved word with its
+  original ID and legacy spelling. It changes the guide word if it matched
+  the old spelling. A stale claim or same-homonym collision with a complete
+  existing lemma or legacy spelling returns HTTP 409. Invalid payloads
+  return HTTP 400, an unknown ID returns HTTP 404, and a blank correction,
+  an ineligible word, or unavailable transactional storage returns HTTP 422.
+
+The correction and its changelog entry commit in a single transaction on
+a MongoDB replica set or sharded cluster. A submitted spelling that already
+matches leaves the word and audit history unchanged. When a word carries
+`spellingRevision`, editors must include that value unchanged on
+`POST /words/{id}`; omitting it or supplying a stale value returns HTTP 409.
+Reload the word before retrying an edit rejected for a stale revision.
+
 ## Findspot Map Locations
 
 Findspot responses from `GET /findspots` and the `archaeology.findspot` of
@@ -227,6 +253,17 @@ define polygon references, precision, match method, and source metadata.
 `mapLocation` carries references to polygons, not polygon geometry. Invalid
 enum values or malformed metadata are rejected; clients cannot write this
 curated field through archaeology updates.
+
+The [tablet map preview rollout](https://github.com/ElectronicBabylonianLiterature/ebl-api/pull/847)
+adds public `GET /findspots/{findspot_id}/map-location`. The ID is the
+canonical findspot record ID expressed as a nonnegative decimal integer in
+the JavaScript safe integer range (0 to 9,007,199,254,740,991). A successful
+response includes `findspotId`, `siteId`, `siteName`, `polygonIds`,
+`locationPrecision`, `matchMethod`, `source`, `sourceRevision`, and nullable
+`sector`, `area`, `building`, and `room`. The route serves the curated
+location without tablet records or fragment counts. It returns HTTP 400
+for an invalid ID, HTTP 404 for an unknown or unmapped findspot, and a
+generic HTTP 500 for an unexpected storage or artifact failure.
 
 ## Findspot Query Filters
 

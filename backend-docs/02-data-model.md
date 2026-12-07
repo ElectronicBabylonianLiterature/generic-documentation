@@ -57,6 +57,13 @@ encoded in the repository helpers.
 Collection names are owned by the corresponding repository module; treat
 that module as the single source of truth if a name needs verification.
 
+The [dictionary correction rollout](https://github.com/ElectronicBabylonianLiterature/ebl-api/pull/851)
+uses a single record in `dictionaryWriteLocks` to serialize dictionary
+spelling writes across word IDs on MongoDB with transaction support. The
+writer initializes the lock on first use and saves the spelling and its
+changelog entry in the same transaction. An optional `spellingRevision`
+on the word lets the dictionary editor reject stale spelling data.
+
 ## GridFS Buckets
 
 Binary data is stored in named GridFS buckets on the same MongoDB instance:
