@@ -95,6 +95,15 @@ CI workflows live under `.github/workflows/`. The active set:
 Treat green CI as a release gate; no known-failing checks should be
 shipped.
 
+The [Jest worker rollout](https://github.com/ElectronicBabylonianLiterature/ebl-frontend/pull/875)
+uses `yarn test:ci:workers` for two covered Jest workers on the Linux runner.
+Setup restores Yarn's package download cache by `yarn.lock`, runs a frozen
+install, and loads the native `canvas` module with a one-pixel smoke test
+before Jest. The workflow propagates Jest's exit status and also fails if
+Jest forcibly terminates a worker. For local reproduction in a POSIX shell,
+use `yarn test:ci` for serial coverage, `yarn test:diag` for a serial
+diagnostic run, or `yarn test:diag:handles` to trace teardown and open handles.
+
 ## Secret Scanning
 
 - Pre-commit: Husky-driven `ggshield secret scan pre-commit`. The

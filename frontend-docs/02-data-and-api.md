@@ -104,6 +104,21 @@ backend doc set.
 - `POST /words/{id}`
 - `POST /words/create-proper-noun`
 
+The [lemmatizer reliability rollout](https://github.com/ElectronicBabylonianLiterature/ebl-frontend/pull/881)
+uses `POST /words/batch` for lookups with comma-bearing IDs, more than 200
+distinct IDs, or a GET path longer than 1,500 characters. It deduplicates
+IDs and sends batches of up to 100. Short, unambiguous lookups use the
+legacy GET. The glossary and lemmatizer preserve IDs for missing dictionary
+records, and cancellation stops subsequent batches once the current
+response settles.
+
+The lemmatizer uses `POST /words/correct-proper-noun` for users with
+`write:words`. This updates the displayed spelling across occurrences
+while retaining the word ID and pending annotation edits. The dictionary
+editor sends the original `spellingRevision` when present. Deploy the
+[companion API](../backend-docs/03-api-contract.md#dictionary-lemma-lookup-and-correction)
+before enabling the frontend flow.
+
 ### Bibliography (`src/bibliography`)
 
 - `GET /bibliography/{id}`
@@ -126,6 +141,15 @@ backend doc set.
 - `GET /fragments/{number}/named-entities`
 - `POST /fragments/{number}/named-entities`
 - `GET /fragments/all`
+
+The [tablet map preview](https://github.com/ElectronicBabylonianLiterature/ebl-frontend/pull/876)
+uses the fragment's canonical findspot and site IDs. It uses embedded
+curated location data when available and can read
+`GET /findspots/{findspotId}/map-location` when location details are missing.
+An expected 404 leaves the location unavailable without changing the
+tablet's archaeology metadata. The preview can offer a site-level link
+when the findspot has a supported site and no usable polygon. See the
+[companion API](../backend-docs/03-api-contract.md#findspot-map-locations).
 
 ### Corpus (`src/corpus`)
 

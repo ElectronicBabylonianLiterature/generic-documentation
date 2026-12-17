@@ -64,6 +64,21 @@ upstream README).
   `GET (blob) /fragments/{number}/thumbnail/{size}` (see [Data and
   API](./02-data-and-api.md)).
 
+### Tablet Findspot Map
+
+The [tablet preview rollout](https://github.com/ElectronicBabylonianLiterature/ebl-frontend/pull/876)
+links recorded excavation areas from the fragment page to `/tools/map`.
+The `selected` query parameter continues to accept `area:<polygonId>` for
+one area. For multiple areas, URL-encode `areas:` followed by a JSON array
+of two or more distinct, nonblank polygon IDs. The map highlights the
+group and, when its bounds are available, fits the combined extent while
+leaving individual inspection to the user.
+
+Malformed groups are ignored. If geometry loads and a group member
+cannot be resolved, the map attempts one refresh and clears the whole
+selection if the member is still missing. A temporarily unavailable
+geometry source leaves the link intact for recovery.
+
 ### Sitemap
 
 - Path: `/sitemap` (HTML) and `/sitemap/sitemap.xml` (artifact).
