@@ -25,6 +25,7 @@ It is the entry point for backend and frontend contributors and editors.
 - [Adding dossiers](guides/dossiers.md)
 - [Manual for mapping cuneiform tablets](guides/mappingCuneiformTablets.md)
 - [Creating photo montages of tablets to check joins](guides/photoMontagesJoins.md)
+- [Importing media in bulk with a manifest](guides/importingMediaManifests.md)
 
 ## Tools
 
