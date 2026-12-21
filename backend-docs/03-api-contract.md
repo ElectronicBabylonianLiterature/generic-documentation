@@ -1,7 +1,7 @@
 # API Contract
 
 Created: 2026-05-06
-Last Reviewed: 2026-11-26
+Last Reviewed: 2026-12-21
 
 ## Purpose
 
@@ -183,7 +183,8 @@ listing endpoints should follow the patterns established in
 `MEDIA_API_ENABLED=false` is the default. Enabling it and restarting the API
 registers the media routes and enriches fragment/query responses with
 `mediaSummary`. Disabling it restores the existing route and response shape.
-Legacy photo and thumbnail routes remain available in either mode.
+On [API master](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/1f9802421d2f51849e9a8960c802f4395bd5726d/ebl/fragmentarium/web/bootstrap.py),
+legacy photo and thumbnail routes remain available in either mode.
 
 The canonical endpoints are:
 
@@ -194,16 +195,19 @@ The canonical endpoints are:
 
 The `fragment` query parameter is required and percent-encoded so museum
 numbers containing slashes round-trip through Falcon. List and binary reads
-check the fragment's existing permissions. Binary URLs require the same
-authorization as listing, are private and non-cacheable, and never expose
+check the fragment's permissions first. A denied fragment returns HTTP 403.
+For a readable fragment, the [media resources](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/1f9802421d2f51849e9a8960c802f4395bd5726d/ebl/media/web/resources.py)
+also check each item's access scopes. Lists and `mediaSummary` omit restricted
+items the caller cannot read. Requesting a binary for such an item returns
+HTTP 404. Binary responses are private and non-cacheable and never expose
 GridFS identifiers. SVG originals are attachment-only. The HTTP API is
 read-only and exposes no replacement or deletion routes.
 
-`hasPhoto` reports legacy-photo availability independently of imported media,
-including during a partial import. `thumbnailPath` retains its legacy value;
-enrichment does not add it to fragment-detail or retrieve-all rows. Clients
-load `mediaSummary.primary.thumbnail` with the required authorization when
-available and retain the legacy photo choice whenever `hasPhoto` is true.
+On master, `hasPhoto` reports legacy-photo availability independently of
+imported media. Enrichment leaves `thumbnailPath` unchanged and does not add
+it to fragment-detail or retrieve-all rows. The [planned gallery](https://github.com/ElectronicBabylonianLiterature/ebl-frontend/pull/894)
+uses authorized media even when `hasPhoto` is true. It does not fall back
+to legacy URLs on errors.
 
 The sources of truth are the
 [route registration](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/master/ebl/media/web/bootstrap.py) and
@@ -316,4 +320,4 @@ When adding, removing, or modifying an endpoint:
 
 ## Last Reviewed
 
-2026-11-26
+2026-12-21

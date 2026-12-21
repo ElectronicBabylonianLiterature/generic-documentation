@@ -1,7 +1,7 @@
 # Data Model
 
 Created: 2026-05-06
-Last Reviewed: 2026-11-26
+Last Reviewed: 2026-12-21
 
 ## Purpose
 
@@ -160,12 +160,20 @@ Repeated cleanup is harmless, and deleted handles cannot be revived.
 
 Adoption checks complete byte count, SHA-256 when present, and raster signature
 against the supplied metadata. It does not pixel-decode large legacy originals;
-the migration audit must validate dimensions and structural integrity. New owned
-raster writes validate dimensions and decode every frame before any
-registry or GridFS write. A 40,000,000-pixel limit applies to the canvas and
-the total of decoded frame pixels, independently of Pillow's global settings.
-WebP canvas dimensions are checked from a bounded header before creating a
-native decoder.
+the migration audit must validate dimensions and structural integrity.
+
+For ordinary owned raster writes, including displays and thumbnails, the
+[validator](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/1f9802421d2f51849e9a8960c802f4395bd5726d/ebl/media/infrastructure/media_binary_validation.py)
+checks dimensions and decodes each frame before storage. The canvas and
+the sum of decoded frame pixels each have a 40,000,000-pixel limit.
+WebP canvas dimensions are checked before creating a native decoder.
+
+Larger owned JPEG originals require a single frame, matching dimensions and
+[bounded decoding](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/1f9802421d2f51849e9a8960c802f4395bd5726d/ebl/media/infrastructure/large_jpeg_validation.py).
+Storing an original does not generate native zoom tiles. Those require
+[API #869](https://github.com/ElectronicBabylonianLiterature/ebl-api/pull/869)
+and a published tile set.
+
 The adapter currently accepts JPEG, PNG, and WebP. SVG writes fail closed until
 an explicit sanitizer is added.
 
@@ -687,4 +695,4 @@ reversible. The general procedure:
 
 ## Last Reviewed
 
-2026-11-26
+2026-12-21

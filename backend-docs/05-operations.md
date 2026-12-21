@@ -1,7 +1,7 @@
 # Operations
 
 Created: 2026-05-06
-Last Reviewed: 2026-11-26
+Last Reviewed: 2026-12-21
 
 ## Purpose
 
@@ -216,17 +216,25 @@ competing metadata writers, which acquire the same transaction lock.
 
 Deploy the compatible backend, run and verify the separately scheduled
 migration, then enable the frontend gallery. Set `MEDIA_API_ENABLED=true` and
-restart the backend to register the media routes; the default is `false`.
-Disabling the flag restores the existing route/response shape and leaves
-legacy photo and thumbnail routes available. Read behavior is defined by the
+restart the backend to register the media routes. The default is `false`.
+On API master the legacy routes remain available in either mode. See the
 [media API contract](./03-api-contract.md#media-reads).
 
-Keep legacy originals protected and available while unresolved sources are
-reviewed. A partial import, missing optional previews, or an empty media
-collection must preserve existing photo access. Generate owned migration
-previews rather than adopting thumbnails that a legacy generator may clear.
-Preserve adopted original file IDs; direct maintenance/database operations
-remain capable of deleting legacy bytes despite adapter-level protection.
+For the planned cutover, check the deployed versions before changing flags.
+
+- [API #869](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f4ffe9a1280a4a131f116e8994b0bd2f37933d32/ebl/fragmentarium/web/bootstrap.py)
+  defaults `LEGACY_PHOTOS_ENABLED` to `false`. Enabling legacy routes requires
+  `MEDIA_API_ENABLED=true` or startup fails. When both are enabled, legacy
+  reads also check item access and retired copies.
+- [Frontend #894](https://github.com/ElectronicBabylonianLiterature/ebl-frontend/pull/894)
+  uses authorized media and ignores `hasPhoto`. Keep the media API enabled
+  while this client is active. Verify access, previews and native zoom before
+  switching clients.
+
+Protect legacy originals while unresolved sources are reviewed. Generate
+owned migration previews rather than adopting thumbnails that a legacy
+generator may clear. Preserve adopted original file IDs. Direct maintenance
+and database operations can still delete legacy bytes.
 
 ### Media Failure Recovery and Deletion
 
@@ -584,4 +592,4 @@ Fast verification commands during an incident:
 
 ## Last Reviewed
 
-2026-11-26
+2026-12-21

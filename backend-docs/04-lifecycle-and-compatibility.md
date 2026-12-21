@@ -1,7 +1,7 @@
 # Lifecycle and Compatibility
 
 Created: 2026-05-06
-Last Reviewed: 2026-11-26
+Last Reviewed: 2026-12-21
 
 ## Purpose
 
@@ -90,8 +90,9 @@ Ordinary lease expiry does not replace that deployment procedure.
 
 Media persistence, the read-only API, and migration tools share the storage
 contract. Deploy the compatible backend and verify the data migration before
-enabling the frontend gallery. Preserve legacy originals and legacy photo
-access throughout partial imports and recovery. Follow the
+enabling the frontend gallery. Preserve legacy originals throughout partial
+imports and recovery. The planned gallery relies on authorized media, so
+verify access before retiring legacy routes. Follow the
 [operational procedure](./05-operations.md#media-index-preparation-and-rollout)
 and the [media response contract](./03-api-contract.md#media-reads).
 
@@ -128,4 +129,4 @@ Before merging a contract-impacting change, confirm:
 
 ## Last Reviewed
 
-2026-11-26
+2026-12-21
