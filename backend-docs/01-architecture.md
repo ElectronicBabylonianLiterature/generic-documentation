@@ -1,7 +1,7 @@
 # Architecture
 
 Created: 2026-05-06
-Last Reviewed: 2026-12-17
+Last Reviewed: 2026-12-21
 
 ## Purpose
 
@@ -156,10 +156,11 @@ request flows as follows:
 - Search for a single reading or use a bracket choice. For example, `a e₂ mah ur`, `a kid mah ur` and `a [e₂|kid] mah ur` all match stored `a E₂/KID mah ur`. The literal query `a e₂/kid mah ur` has no match. A slash inside a compound grapheme retains its ATF meaning.
 - `?` consumes one position and `*` consumes one or more positions. Both stay on their line. `[a|b c]` chooses between sequences of different lengths. Empty branches and nested choices are invalid.
 - Recognized compound graphemes keep internal ATF flags. In `[ma |U.BA| ta]` the restored signs form a sequence. For compatibility, `[ma |ti| ta]` with a plain reading between two nonempty branches remains a three-way choice. Supply one transliteration parameter per request.
-- Multiple query lines must match consecutive sign lines in one stream. Summary counts include overlapping starts. Detail views display non-overlapping passages. Corpus deduplicates matching line and variant pairs across manuscripts.
+- The [query factory](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/eb6d2ecd96523214c8036a2e0a42541295ebf070/ebl/transliteration/application/transliteration_query_factory.py) limits each query to 4,096 UTF-8 bytes, 32 nonblank lines and 128 compiled steps. Each choice counts its opening, branch separators and closing as steps in addition to the steps in every branch.
+- Multiple query lines must match consecutive sign lines in one stream. Summary counts include every overlapping start. Detail views show the union of matching lines. For example, matches on lines 1–2 and 2–3 contribute two starts and display lines 1, 2 and 3 once each. Corpus deduplicates matching line and variant pairs across manuscripts.
 - `/corpus/query` reports complete windows of literary lines and variants. `/textsearch` can also display colophons. Neither counts a match that needs an unplaced line, which has no result field. Repeated manuscript entries keep separate source positions until results are mapped back to literary lines.
 - Library version 2 stores distinct codes and corresponding zero-based sign-line numbers in `_canonicalSigns`. The current text supplies the positions of structural markers. The index narrows candidates using unconditional terms. Single signs use exact stored line numbers after a byte comparison to distinguish equal collation keys. Multi-sign searches check positions within candidates.
-- With no safe term, no compatible index, no verified guard or a secondary read preference, the same sign semantics operate directly on the source stream. This can require a scan. Connection failures still propagate. Corpus uses the positional matcher per manuscript and has no persistent line index in this release.
+- Library reads fragment scopes and search snapshots from the primary. With no safe term, no compatible index or no verified guard, the same sign semantics operate directly on the source stream. This can require a scan. Connection failures still propagate. Corpus uses the positional matcher per manuscript and has no persistent line index in this release.
 
 ### Query preparation and exact results
 
@@ -184,7 +185,7 @@ Set `EBL_SEARCH_SNAPSHOTS=1` on an isolated worker to evaluate the additional in
 
 ### Comparing the production compiler and lexicon experiments
 
-The [opt-in benchmark](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/454a01e349322e97dd1fcda973cab2406bc525a4/ebl/tests/transliteration/benchmark_lexicon.py) compares the parser, the production per-request lookup, a fixed sign cache and a precompiled experimental lexicon. Leave `EBL_SEARCH_SNAPSHOTS` unset to measure the MongoDB path. Record the sign indexes printed by the benchmark and compare them with the deployment. Set `LEXICON_CREATE_INDEX=1` for a separate run with the compound reading index on the disposable database.
+The [opt-in benchmark](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/eb6d2ecd96523214c8036a2e0a42541295ebf070/ebl/tests/transliteration/benchmark_lexicon.py) compares the parser, the production per-request lookup, a fixed sign cache and a precompiled experimental lexicon. Leave `EBL_SEARCH_SNAPSHOTS` unset to measure the MongoDB path. Record the sign indexes printed by the benchmark and compare them with the deployment. Set `LEXICON_CREATE_INDEX=1` for a separate run with the compound reading index on the disposable database.
 
 Use the project's isolated pytest MongoDB setup, with no development or production connection. Run the benchmark serially from the `ebl-api` repository root.
 
@@ -204,4 +205,4 @@ Set `LEXICON_ROUNDS=0` for the correctness pass alone. The default adds five mea
 
 ## Last Reviewed
 
-2026-12-17
+2026-12-21

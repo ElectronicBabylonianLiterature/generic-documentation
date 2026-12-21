@@ -1,7 +1,7 @@
 # Operations
 
 Created: 2026-05-06
-Last Reviewed: 2026-12-17
+Last Reviewed: 2026-12-21
 
 ## Purpose
 
@@ -451,7 +451,7 @@ Rehearse on an isolated copy using the actual MongoDB release and permissions. S
 
 1. Drain API traffic and stop all writers, importers and maintenance tasks. Keep them stopped until the validation below passes. The version 1 guard rejects version 2 writes.
 2. If a version 1 guard exists, use the **old** release's `python -m ebl.io.fragments.canonical_index remove-guard`. Skip this when no guard exists. Stop for an unrelated validator. Never replace it manually.
-3. Switch all code to this release while drained. Check the target of `MONGODB_URI` and `MONGODB_DB`. From the `ebl-api` repository root, run the [index commands](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/454a01e349322e97dd1fcda973cab2406bc525a4/ebl/io/fragments/canonical_index.py) against the intended primary using the release environment.
+3. Switch all code to this release while drained. Check the target of `MONGODB_URI` and `MONGODB_DB`. From the `ebl-api` repository root, run the [index commands](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/eb6d2ecd96523214c8036a2e0a42541295ebf070/ebl/io/fragments/canonical_index.py) against the intended primary using the release environment.
 
    ```sh
    python -m ebl.io.fragments.canonical_index inspect
@@ -478,7 +478,7 @@ Use this offline procedure when a sign import or edit can change the canonical r
 
 1. Rehearse on an isolated copy. Back up the sign list, fragments, chapters, collection options and indexes. Record baseline search totals for affected readings.
 2. Follow the [coordinated cutover](#deploy-positional-transliteration-search) for a storage upgrade. An old validator can reject the new postings. If an earlier draft validator is installed, use its own release to remove it while traffic is drained.
-3. Drain API traffic and stop all editors, workers, importers and maintenance jobs. Keep them stopped until the final checks pass. Finish the sign-list import, then freeze the sign list. Confirm that `MONGODB_URI` and `MONGODB_DB` select the intended primary and database. Run the [stream maintenance commands](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/454a01e349322e97dd1fcda973cab2406bc525a4/ebl/io/sign_streams.py) from the `ebl-api` repository root in the release environment. The maintenance identity needs access to all relevant records, including restricted fragments and provenance data. Keep inspection logs private.
+3. Drain API traffic and stop all editors, workers, importers and maintenance jobs. Keep them stopped until the final checks pass. Finish the sign-list import, then freeze the sign list. Confirm that `MONGODB_URI` and `MONGODB_DB` select the intended primary and database. Run the [stream maintenance commands](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/eb6d2ecd96523214c8036a2e0a42541295ebf070/ebl/io/sign_streams.py) from the `ebl-api` repository root in the release environment. The maintenance identity needs access to all relevant records, including restricted fragments and provenance data. Keep inspection logs private.
 
 ### Inspect without writing
 
@@ -522,4 +522,4 @@ The digest is checked before repair, before publishing batches and at completion
 
 ## Last Reviewed
 
-2026-12-17
+2026-12-21
