@@ -1,6 +1,7 @@
 # Build and Operations
 
 Created: 2026-05-06
+Last Reviewed: 2026-12-22
 
 ## Purpose
 
@@ -95,6 +96,15 @@ CI workflows live under `.github/workflows/`. The active set:
 Treat green CI as a release gate; no known-failing checks should be
 shipped.
 
+The [Jest worker rollout](https://github.com/ElectronicBabylonianLiterature/ebl-frontend/pull/875)
+uses `yarn test:ci:workers` for two covered Jest workers on the Linux runner.
+Setup restores Yarn's package download cache by `yarn.lock`, runs a frozen
+install, and loads the native `canvas` module with a one-pixel smoke test
+before Jest. The workflow propagates Jest's exit status and also fails if
+Jest forcibly terminates a worker. For local reproduction in a POSIX shell,
+use `yarn test:ci` for serial coverage, `yarn test:diag` for a serial
+diagnostic run, or `yarn test:diag:handles` to trace teardown and open handles.
+
 ## Secret Scanning
 
 - Pre-commit: Husky-driven `ggshield secret scan pre-commit`. The
@@ -144,6 +154,22 @@ Set `INLINE_RUNTIME_CHUNK=false` for production builds (see above).
 
 The Mozilla HTTP Observatory grade is maintained at
 <https://observatory.mozilla.org/analyze/www.ebl.lmu.de>.
+
+## Publishing a newsletter
+
+1. Add the issue as `src/about/ui/newsletter/NNN.md.ts` with a three-digit
+   issue number. In [`src/about/ui/newsletters.ts`](https://github.com/ElectronicBabylonianLiterature/ebl-frontend/blob/5a5deeb7401a6496f509826e3e204187cd0177fd/src/about/ui/newsletters.ts#L10-L24),
+   put its number, date and lazy import first in the `newsletters` array.
+   The homepage features the first entry.
+2. Update `latestNewsletterPreview` in the same file. Follow the
+   [preview rules](https://github.com/ElectronicBabylonianLiterature/ebl-frontend/blob/5a5deeb7401a6496f509826e3e204187cd0177fd/src/IntroductionNews.tsx#L7-L26).
+   Skip the first four lines of the issue text, then copy the first three
+   nonblank lines that do not start with `#`. Preserve Markdown and indentation.
+3. Run `yarn test:fast --runTestsByPath src/Introduction.test.tsx` from the
+   frontend root to [check the preview and archive entries](https://github.com/ElectronicBabylonianLiterature/ebl-frontend/blob/5a5deeb7401a6496f509826e3e204187cd0177fd/src/Introduction.test.tsx#L4-L16).
+4. Confirm the homepage shows the new issue and
+   [`/about/news`](https://github.com/ElectronicBabylonianLiterature/ebl-frontend/blob/5a5deeb7401a6496f509826e3e204187cd0177fd/src/router/aboutRoutes.tsx#L22-L27)
+   opens it. The tests assume the archive is already in newest-first order.
 
 ## Sitemap Operations
 
@@ -216,7 +242,3 @@ to take effect.
 - [Routes and Features](./03-routes-and-features.md)
 - [Contributing](./05-contributing.md)
 - [backend-docs/05-operations.md](../backend-docs/05-operations.md)
-
-## Last Reviewed
-
-2026-05-06
