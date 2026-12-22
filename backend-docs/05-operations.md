@@ -1,6 +1,7 @@
 # Operations
 
 Created: 2026-05-06
+Last Reviewed: 2026-12-21
 
 ## Purpose
 
@@ -440,6 +441,77 @@ Fast verification commands during an incident:
 - `task type`
 - `task start`
 
+## Deploy positional transliteration search
+
+These steps apply to [API #871](https://github.com/ElectronicBabylonianLiterature/ebl-api/pull/871). Review the [matching rules and optional in-memory index](./01-architecture.md#positional-transliteration-search) before the cutover. If the sign list is changing too, [inspect and repair both source streams](#rebuild-search-streams-after-a-sign-list-change) while traffic is drained and before rebuilding the postings.
+
+The version 2 posting format is unchanged from the earlier PR draft. The write validator now checks distinct codes, strictly increasing BSON integer ordinals, source membership and complete coverage. If a draft version 2 guard was installed, remove it with that draft's `remove-guard` command while drained before installing this version.
+
+Rehearse on an isolated copy using the actual MongoDB release and permissions. Save a restorable backup, the old application revision, collection options and indexes. Record baseline response IDs, counts, order and previews. Measure disk use, backfill time and write latency for long texts. The validator verifies postings on writes, including updates to unrelated fields.
+
+1. Drain API traffic and stop all writers, importers and maintenance tasks. Keep them stopped until the validation below passes. The version 1 guard rejects version 2 writes.
+2. If a version 1 guard exists, use the **old** release's `python -m ebl.io.fragments.canonical_index remove-guard`. Skip this when no guard exists. Stop for an unrelated validator. Never replace it manually.
+3. Switch all code to this release while drained. Check the target of `MONGODB_URI` and `MONGODB_DB`. From the `ebl-api` repository root, run the [index commands](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/eb6d2ecd96523214c8036a2e0a42541295ebf070/ebl/io/fragments/canonical_index.py) against the intended primary using the release environment.
+
+   ```sh
+   python -m ebl.io.fragments.canonical_index inspect
+   python -m ebl.io.fragments.canonical_index backfill
+   python -m ebl.io.fragments.canonical_index inspect
+   python -m ebl.io.fragments.canonical_index create-index
+   python -m ebl.io.fragments.canonical_index prepare
+   python -m ebl.io.fragments.canonical_index reconcile
+   ```
+
+4. Resolve malformed, newer-version and conflicting rows before proceeding. Require a complete inspection with every scanned row current. Reconciliation installs the ready guard only after full coverage and index compatibility checks. A failed reconciliation leaves the index unavailable for reads.
+5. Verify the API identity can inspect collection options and indexes. Inspect unhinted execution statistics for `kur` and a rare sign with the normal query collation and permission filters. Require the intended index in the winning plan and exact results on the same snapshot. Compare guest and restricted scopes, repeated signs, alternatives, gaps, multiline windows, compound signs, combined lemmas, deep pages, counts and previews. Check edit, delete, reimport and transaction rollback behavior. Record intentional corrections separately.
+6. Reopen traffic to the new release once. Measure browser and API latency separately from MongoDB aggregation. Monitor scan warnings, failed writes, index size and slow queries.
+
+### Rollback
+
+Drain again. Use this release's `remove-guard` only for its own validator. Preserve any edits accepted since cutover. Restore compatible version 1 derived fields from the authoritative current signs before re-enabling version 1 indexing. The old backfill refuses newer versions. If immediate rollback is necessary, run the old release with its canonical reads disabled and its guard absent while rebuilding the old derived fields. Verify parity and writer compatibility before reopening. Never restore an old snapshot over intervening edits.
+
+## Rebuild search streams after a sign-list change
+
+Use this offline procedure when a sign import or edit can change the canonical readings of stored text. Query compilation uses the current sign list immediately. Stored Library and Corpus streams can still encode old readings. The Library postings backfill reads existing streams, so it cannot repair that mismatch by itself.
+
+### Prepare
+
+1. Rehearse on an isolated copy. Back up the sign list, fragments, chapters, collection options and indexes. Record baseline search totals for affected readings.
+2. Follow the [coordinated cutover](#deploy-positional-transliteration-search) for a storage upgrade. An old validator can reject the new postings. If an earlier draft validator is installed, use its own release to remove it while traffic is drained.
+3. Drain API traffic and stop all editors, workers, importers and maintenance jobs. Keep them stopped until the final checks pass. Finish the sign-list import, then freeze the sign list. Confirm that `MONGODB_URI` and `MONGODB_DB` select the intended primary and database. Run the [stream maintenance commands](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/eb6d2ecd96523214c8036a2e0a42541295ebf070/ebl/io/sign_streams.py) from the `ebl-api` repository root in the release environment. The maintenance identity needs access to all relevant records, including restricted fragments and provenance data. Keep inspection logs private.
+
+### Inspect without writing
+
+```sh
+python -m ebl.io.sign_streams fragments
+python -m ebl.io.sign_streams chapters
+```
+
+Each command prints a `signList` SHA-256 digest of sign identifiers, readings, list numbers and Unicode assignments, followed by affected record identifiers and a final summary. Identical imports must produce the same digest for both targets before proceeding. Check the scanned counts against the expected collection sizes. A missing collection can report zero rows.
+
+- A clean scan exits with status zero. A scan that finds stale or blocked rows exits with status one. A command error can also exit nonzero, so require a complete summary.
+- Review stale rows and resolve all blocked rows before applying changes. A blocked row can have invalid stored text, unresolved readings, missing source data for an existing stream, or newer canonical metadata. The command preserves blocked rows. Fix the source or sign list and repeat inspection.
+- The command uses the application serializers and sign visitors. Corpus streams follow manuscript order, including colophon and unplaced lines. Existing chapter signs are derived data and do not participate in source parsing.
+
+### Apply reviewed changes
+
+Set `SIGN_LIST_SHA256` to the reviewed digest. In a POSIX shell run
+
+```sh
+python -m ebl.io.sign_streams fragments --repair "$SIGN_LIST_SHA256"
+python -m ebl.io.sign_streams chapters --repair "$SIGN_LIST_SHA256"
+```
+
+Each changed fragment gets its stream, sign revision and canonical postings in one write. Each changed chapter gets its manuscript streams and a new cache revision. The source tokens, access scopes, chapter lines and other editorial fields remain untouched. Compare-and-set filters check that the source and old derived fields still match inspection during that run. Each batch uses majority acknowledgement. The default batch size is 100. Lower it with `--batch-size` if storing large chapter updates.
+
+The digest is checked before repair, before publishing batches and at completion. It does not lock the sign list. This is a sequence of per-document writes. An interruption, conflicting edit or changed digest can leave earlier writes in place. Keep traffic drained, investigate, and rerun both inspections. Repeat repair with the current reviewed digest until clean. To roll back a sign-list change, restore the previous sign list while drained and repeat this procedure against the current source text.
+
+### Verify before reopening
+
+1. Repeat both read-only scans. Require the reviewed digest, the expected document counts, all scanned records current and no blocked rows. For a storage upgrade complete the canonical index inspection and reconciliation in the cutover instructions.
+2. Restart all API workers to clear memoized sign lookups and in-memory indexes. If aggregate sign export caching is enabled, expire the affected export entries or allow the configured 600-second timeout to elapse.
+3. Compare newly resolved readings, removed readings, representative manuscript matches, restricted visibility, result order, exact counts and previews. Only reopen traffic after those checks pass.
+
 ## Related
 
 - [Architecture](./01-architecture.md)
@@ -450,4 +522,4 @@ Fast verification commands during an incident:
 
 ## Last Reviewed
 
-2026-05-12
+2026-12-21
