@@ -1,7 +1,7 @@
 # Operations
 
 Created: 2026-05-06
-Last Reviewed: 2026-12-21
+Last Reviewed: 2026-12-22
 
 ## Purpose
 
@@ -34,7 +34,7 @@ AUTH0_AUDIENCE=<Identifier from Auth0 API Settings>
 AUTH0_ISSUER=<Domain from Auth0 Application Settings, or custom domain>
 AUTH0_PEM=<Signing Certificate (PEM) from Auth0 Application Advanced Settings, base64-encoded>
 MONGODB_URI=<MongoDB connection URI, may include database>
-MONGODB_DB=<MongoDB database name; optional, defaults to the auth DB>
+MONGODB_DB=<optional database name, defaults to the database in MONGODB_URI>
 EBL_AI_API=<AI API URL; use a safe dummy value if not needed>
 SENTRY_DSN=<Sentry DSN>
 SENTRY_ENVIRONMENT=<development|production>
@@ -177,13 +177,13 @@ Source: [`clear_versioned_chapter_cache.py`](https://github.com/ElectronicBabylo
 
 ## Media Index Preparation and Rollout
 
-Media writes require the transactional topology documented in
-[Data Model](./02-data-model.md#transaction-and-read-requirements).
-Index preparation is explicit: application imports, runtime construction,
-and media reads do not initialize indexes or trigger a backfill.
-
-Before the first media write, initialize the metadata and storage indexes in
-an authorized maintenance process configured for the intended database:
+Media writes require the [transactional topology](./02-data-model.md#transaction-and-read-requirements).
+Imports, startup and media reads do not prepare media storage indexes or
+run a backfill. API #869 does [create annotation indexes at startup](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/fragmentarium/web/bootstrap.py#L63-L67),
+even with the media API disabled. Resolve duplicate photo bindings before
+starting the first instance.
+Before the first write, initialize both sets of indexes in an authorized
+maintenance process for the intended database.
 
 ```python
 from ebl.media.infrastructure.grid_fs_media_representation_store import (
@@ -200,41 +200,244 @@ store.create_indexes()
 
 Preparation validates existing media/source-reservation consistency first.
 It derives each canonical source key from the stored import source, rejects
-missing or mismatched keys, and verifies every reservation owner. It refuses
-inconsistent preexisting records rather than silently repairing them.
+missing or mismatched keys, and verifies every reservation owner. Resolve
+any inconsistencies before retrying.
 Preparation does not import originals or create gallery records. See the
 [shared collection/index definitions](./02-data-model.md#media-collections-and-indexes).
 
-The [`ebl.io.media.backfill`](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/master/ebl/io/media/backfill.py) command
-provides `dry-run`, `prepare-indexes`, and `apply` phases. Use its help and
-explicitly selected environment/database configuration for the approved
-maintenance operation. A dry run must not prepare indexes or apply writes.
-Write phases require a matching `--confirm-database`; `apply` also requires
-`--confirm-source-writes-paused`. Retain the staging journal for recovery.
-Use bounded migration batches and measured throughput rather than many
-competing metadata writers, which acquire the same transaction lock.
+The [backfill command](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/io/media/backfill.py)
+provides `dry-run`, `prepare-indexes` and `apply`. Select the environment and
+database explicitly. A dry run neither creates indexes nor writes data.
+Write phases require matching `--confirm-database`. For `apply`, pause source
+writes and pass `--confirm-source-writes-paused`. Keep the staging journal.
+Measure throughput with bounded batches since writers share a transaction lock.
 
-Deploy the compatible backend, run and verify the separately scheduled
-migration, then enable the frontend gallery. Set `MEDIA_API_ENABLED=true` and
-restart the backend to register the media routes. The default is `false`.
-On API master the legacy routes remain available in either mode. See the
-[media API contract](./03-api-contract.md#media-reads).
+Protect legacy originals and adopted file IDs while resolving sources.
+Generate owned previews because legacy generators can clear thumbnails.
+Direct database or maintenance operations can still delete legacy bytes.
 
-For the planned cutover, check the deployed versions before changing flags.
+### Version and database selection
 
-- [API #869](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f4ffe9a1280a4a131f116e8994b0bd2f37933d32/ebl/fragmentarium/web/bootstrap.py)
-  defaults `LEGACY_PHOTOS_ENABLED` to `false`. Enabling legacy routes requires
-  `MEDIA_API_ENABLED=true` or startup fails. When both are enabled, legacy
-  reads also check item access and retired copies.
-- [Frontend #894](https://github.com/ElectronicBabylonianLiterature/ebl-frontend/pull/894)
-  uses authorized media and ignores `hasPhoto`. Keep the media API enabled
-  while this client is active. Verify access, previews and native zoom before
-  switching clients.
+Deploy the compatible backend first. Run and verify migration before enabling
+the gallery. Set `MEDIA_API_ENABLED=true` and restart to register media routes.
+The default is `false`. On API master legacy routes remain available in either
+mode. See the [media API contract](./03-api-contract.md#media-reads).
 
-Protect legacy originals while unresolved sources are reviewed. Generate
-owned migration previews rather than adopting thumbnails that a legacy
-generator may clear. Preserve adopted original file IDs. Direct maintenance
-and database operations can still delete legacy bytes.
+The following procedures target [API #869](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/app.py#L134-L138).
+Its [legacy routes](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/fragmentarium/web/bootstrap.py)
+default to `LEGACY_PHOTOS_ENABLED=false`. Enabling them without the media API
+prevents startup. With both enabled, legacy reads check item access and
+retired copies. Keep the media API enabled for [frontend #894](https://github.com/ElectronicBabylonianLiterature/ebl-frontend/pull/894),
+which uses authorized media and ignores `hasPhoto`.
+
+Use the matching checkout and locked Poetry environment on Linux. The API
+runtime image omits offline tools. Supply `MONGODB_URI` through the usual
+secret mechanism with the existing fragments database in the URI. Set `DB`
+to that exact name. If `MONGODB_DB` is set, it must also match both names.
+Stop on any mismatch. The [API](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/app.py#L93)
+honors the override, [backfill](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/io/media/backfill.py#L129)
+selects `--database` directly and both repair scripts check the URI database.
+
+### Institutional uploads
+
+Pair the updated backend with the [data preparation uploader](https://github.com/ElectronicBabylonianLiterature/ebl-api-data-preparation/pull/20).
+Link displays to the stored original's checksum. Include older staged
+displays in the migration inventory. Load the fragments collection first.
+Before validation or upload, provision
+the media indexes on a writable replica set, including `media_file_owner`
+on `handle.mediaId` and `deleted`. This command skips legacy bucket indexes.
+
+```sh
+poetry run python -m ebl.io.media.backfill prepare-indexes --owned-only \
+  --database "$DB" --confirm-database "$DB" --uri-env MONGODB_URI
+```
+
+Every manifest PHOTO must have a single frame and valid EXIF orientation.
+Missing orientation defaults to upright. An invalid photo blocks the entire
+batch before staging.
+
+The worker commits the original before building native tiles for eligible
+JPEGs above 40 MP. Grant access to `mediaTiles`, install a supported
+libjpeg-turbo `djpeg` and reserve private scratch space for the source plus
+three bytes per pixel per worker. Use `--photo-workers 1` to limit parallelism.
+
+- Native sources are limited to 512 million pixels and 512 MiB. Retrying an
+  `unsupported` original cannot enable zoom. A dimension mismatch hides the
+  tile set until explicit repair.
+- [ICC checks](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/media/infrastructure/tile_profile.py)
+  before the first JPEG scan verify segment completeness, declared length,
+  signature and tag ranges. Tagged sources need three components and an RGB
+  profile LittleCMS can transform to sRGB. Tiles retain the profile. These
+  checks cannot certify every tag or color accuracy.
+- Invalid or incompatible profiles (`InvalidTileProfileError`) and profiles
+  over 1 MiB (`UnsupportedTileSourceError`) stop automatic retries and require
+  operator review. Above 14 MiB the builder progressively shrinks the upright
+  JPEG overview at fixed quality and color sampling. Original and native tile
+  dimensions stay unchanged.
+
+A pending result preserves the upload. Retry with the same verified receipt.
+Automatic retries verify published generations and leave incomplete or corrupt
+sets for review. If pending persists, confirm no worker is using that photo.
+Use the receipt's `stored._id` for [targeted repair](#native-tiles-and-thumbnail-repair).
+Keep reconciliation and manual maintenance separate from active uploads.
+Repeat the upload after repair to update the receipt.
+
+### Prepare owned photographs before enabling Tag Signs
+
+Follow the [cutover and rollback procedure](./04-lifecycle-and-compatibility.md#media-compatibility).
+Rehearse on an isolated replica set with a recoverable snapshot of the media
+registry, originals, derived files, fragments, annotation sets and history.
+Stop older annotation writers and crop jobs through cutover.
+
+Verify the media indexes and repository write lock. Use `--all-photos` in
+place of `--media-id "$ID"` for an inventory. Record per-ID results and exit
+status. Both scripts continue after individual failures. Exit status 1 can
+mean some IDs were already published. Check active and staged handles before
+retrying failed IDs. Set `ID` to a reviewed active PHOTO identifier. For each
+[original migration](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/scripts/migrate_media_originals.py#L51),
+review the dry run and capacity before applying one ID at a time.
+
+```sh
+poetry run python -m scripts.migrate_media_originals \
+  --database "$DB" --media-id "$ID"
+poetry run python -m scripts.migrate_media_originals \
+  --database "$DB" --media-id "$ID" --apply
+```
+
+Recover missing bytes from the archive. For a single borrowed original add
+`--source-file PATH` to both commands to verify an independently recovered
+exact file. Never reconstruct an original from a preview. Migration checks
+the original and reads staged bytes back before switching references. It
+retains previous files. Rerun after interruption or an uncertain transaction
+result. Inspect active handles and staged records before separate cleanup.
+
+For photos up to 40 MP, rerun migration even on owned originals to repair
+missing or corrupt small thumbnails. It creates an upright JPEG with a
+maximum edge of 240 pixels and preserves other sizes. Originals in this
+range over 128 MiB can be archived but migration reports
+`Tag Signs unavailable` even on dry runs.
+
+### Native tiles and thumbnail repair
+
+For eligible JPEGs above 40 MP, use the decoder and private scratch space
+described under [institutional uploads](#institutional-uploads). Repair old
+sets missing an integrity manifest. Run the [tile builder](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/scripts/build_media_tiles.py#L58)
+offline with the reviewed ID and inspect the dry run before applying.
+
+```sh
+poetry run python -m scripts.build_media_tiles \
+  --database "$DB" --media-id "$ID"
+poetry run python -m scripts.build_media_tiles \
+  --database "$DB" --media-id "$ID" --apply
+```
+
+Use `--all-large` instead of `--media-id "$ID"` to scan active large JPEGs.
+Run `--reconcile` separately to count abandoned tile generations. Stop tile
+writers and review the dry run before using `--reconcile --apply`, which
+[deletes those generations](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/media/infrastructure/tile_publication.py#L153-L177).
+
+Tile preparation creates a missing small JPEG from the upright overview
+with a maximum edge of 240 pixels. A verified upload retry or targeted
+`--apply` can restore thumbnails without replacing published native tiles.
+For missing or corrupt bytes behind a stored handle, use the offline command.
+It verifies the overview and replaces the handle only if representations
+still match. Replacement requires media indexes, a writable replica set and
+permission to write owned representations.
+
+After either repair, reconcile existing upload receipts with active handles
+before retrying uploads. Check [thumbnail selection](./03-api-contract.md#media-reads)
+on search results with and without a preview on the primary item.
+
+Start the new API with `MEDIA_API_ENABLED=true`. Complete the
+[cutover checks](./04-lifecycle-and-compatibility.md#tag-signs-cutover)
+and historical review before admitting edits with the matching frontend.
+
+### Review a historical annotation set
+
+1. Preserve an immutable snapshot of the exact BSON document and prior
+   crops. Establish the typed original file ID and SHA-256 independently
+   from a trusted archive tied to that set. A filename, single photo,
+   dimensions or primary flag cannot establish provenance.
+2. Compare every box and token path with the archive, authorized original
+   and current text. Confirm upright full-frame percentages without
+   transformations. Leave missing originals, multiple candidate sets or
+   insufficient evidence unresolved. Keep all 181 VAT.269 boxes blocked
+   until each has been reviewed.
+3. In a trusted offline curator process, construct `HistoricalReview` with
+   the archive reference, typed file ID, original digest, SHA-256 of the
+   original BSON including its ID, SHA-256 of the reviewed UTF-8 ATF, exact
+   reviewed count and `upright-percent-v1`. Record the reviewer and immutable
+   evidence outside the application. Never accept this attestation from a
+   web client or infer it from the gallery.
+4. For duplicate token links, supply only independently verified corrections
+   in `HistoricalReview.path_corrections`. For example,
+   `PathCorrection("box-17", (0, 0, 0), (0, 0, 2), "nu", "NU")` identifies
+   the box, archived duplicate path, reviewed path, value and sign name.
+   The default `kind` is `HasSign`. The service checks the reading against
+   the text, preserves IDs and geometry and records the correction with the
+   archive digest. Block the set unless every linked box has a unique reading.
+5. Call `context.get_annotations_service().bind_reviewed(target, user, review)`
+   for that single binding. The [service](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/fragmentarium/application/annotations_service.py)
+   validates provenance and versions, regenerates all crops and publishes the
+   audited binding atomically. Verify the result and changelog before editing.
+   Retain old crops and the archive. Reread after failure or an uncertain result.
+
+Review sets exceeding the box count or individual crop limit separately.
+An archived empty set with the same evidence can be verified with count
+zero so other photographs can be annotated.
+
+### Review paths after a transliteration change
+
+Keep the editor closed while a curator compares the archived set with the
+current edition and verifies every updated path and reading. Offline,
+construct `TextReview` with the archive reference, current annotation revision,
+previous text digest from the set and reviewed text digest from the fragment.
+
+Call `service.review_edition(target, user, review, entries)` with the original
+photo binding and complete reviewed box list. This preserves unchanged crops
+and records the review with the new revision. Repeat review if the edition
+or annotation set changes before publication.
+
+### Crop regeneration and training export
+
+Install Little CMS 2 development headers before building Pillow from source.
+Run `poetry run python -m scripts.verify_pillow_codecs` to verify support.
+New sign crops, training PNGs and generated JPEG previews use sRGB for
+supported embedded profiles. CMYK originals convert to RGB. Regenerate
+existing crops to apply the correction.
+
+With the media API enabled, call
+[`migrate_cropped_images.regenerate_images`](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/fragmentarium/migrate_cropped_images.py)
+with the application context, authenticated curator, explicit
+`AnnotationTarget` and current set revision. Bulk deletion is disabled.
+Regeneration and historical binding stage batches in private temporary
+space for encoded crops. Reserve transaction capacity for the entire set.
+One revision-checked transaction publishes it. A failed batch leaves the
+previous revision intact.
+
+Detection checks boxes against upright native dimensions. See
+[editing and save limits](./03-api-contract.md#editing-and-save-limits)
+for interactive crop budgets, batching and retry behavior.
+
+The [offline training export](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/fragmentarium/retrieve_annotations.py)
+requires the media API and verified public originals up to 40 MP and 128 MiB.
+Use fresh empty image and annotation directories for every run. Supply
+both `-oi` and `-oa` or neither. Add `-c` for classification.
+
+```sh
+poetry run python -m ebl.fragmentarium.retrieve_annotations -f finished
+```
+
+- `-f finished` or `-f selected` includes the corresponding list from
+  `ebl/fragmentarium/annotations.json`. A missing list is an error. Empty
+  inclusion lists and lists without matches export no sets.
+- `-f unfinished` excludes the finished list. Omit `-f` for all nonempty sets.
+  Only selected nonempty sets undergo binding checks. Any unresolved set
+  in that selection stops export.
+
+Keep the separate manifest of media and annotation revisions from each
+successful run. Isolate incomplete runs and use fresh directories after
+any failure.
 
 ### Media Failure Recovery and Deletion
 
@@ -401,7 +604,11 @@ in a standalone container, or via the dedicated compose target.
 | `ebl.fragmentarium.update_fragments` | Re-derive transliteration + signs for all fragments. | Writes `invalid_fragments.tsv`. |
 | `ebl.corpus.update_texts` | Resave Corpus texts under the latest schema. | Writes `invalid_texts.tsv`. Does **not** reparse transliterations. |
 | `ebl.alignment.align_fragmentarium` | Align all Fragmentarium fragments against the Corpus. | Writes results to the path passed via `-o`. |
-| `ebl.fragmentarium.migrate_cropped_images` | Clean up and regenerate cropped sign images from annotations (resolves orphaned image duplicates). | Rewrites the cropped image bucket. |
+
+The legacy `ebl.fragmentarium.migrate_cropped_images` command rewrites the
+cropped image bucket to remove orphaned duplicates. Keep it stopped during
+cutover. API #869 disables bulk cleanup. Use [curator regeneration](#crop-regeneration-and-training-export)
+for a single verified binding.
 
 `align_fragmentarium` accepts:
 
@@ -433,9 +640,17 @@ new deployment is confirmed live.
 
 ### `pull-db.sh`
 
-The helper script uses `mongodump` / `mongorestore` to copy data from a
-source MongoDB instance. It excludes the `changelog` collection and the
-`photos` / `folios` GridFS buckets. Defaults can be set via:
+Use a fresh private dump directory and a disposable target database.
+`mongorestore --drop` replaces each collection it restores. Old dumps can
+reintroduce collections skipped by the current dump, including `changelog`.
+
+The [API #869 helper](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/pull-db.sh#L35-L72)
+excludes legacy photos, thumbnails, folios and tiles. Set
+`PULL_DB_INCLUDE_MEDIA=true` only for an authorized transfer of
+`media.files`, `media.chunks` and `cropped_sign_images`. Excluded
+collections already on the target remain in place.
+
+Configure the source defaults in the environment.
 
 ```dotenv
 PULL_DB_DEFAULT_SOURCE_HOST=<source MongoDB host>
@@ -592,4 +807,4 @@ Fast verification commands during an incident:
 
 ## Last Reviewed
 
-2026-12-21
+2026-12-22

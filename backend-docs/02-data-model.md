@@ -1,7 +1,7 @@
 # Data Model
 
 Created: 2026-05-06
-Last Reviewed: 2026-12-21
+Last Reviewed: 2026-12-22
 
 ## Purpose
 
@@ -185,6 +185,77 @@ and operators must preserve adopted original file IDs.
 
 For interrupted uploads, deletion completion, and safe retries, see
 [Media failure recovery and deletion](./05-operations.md#media-failure-recovery-and-deletion).
+
+### Photo-bound annotations and tiles
+
+[API #869](https://github.com/ElectronicBabylonianLiterature/ebl-api/pull/869)
+extends the master storage model above. See the
+[API contract](./03-api-contract.md#media-reads) for client behavior.
+
+#### Annotation identity and publication
+
+The [annotations repository](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/fragmentarium/infrastructure/mongo_annotations_repository.py)
+enforces one set per `(fragmentNumber, mediaId)` with a unique partial
+index on string media IDs. Historical sets without a media ID remain
+outside the index until curator review. A separate [cursor index](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/fragmentarium/infrastructure/sign_image_cursor.py)
+orders entries by sign name, fragment number and media ID.
+
+An [unbound historical set](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/fragmentarium/infrastructure/mongo_annotation_reads.py#L46-L81)
+can block annotation reads for every photo on its fragment until reviewed.
+Each [photo-bound set](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/fragmentarium/application/annotations_repository.py)
+stores the [photo revision](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/media/application/media_tiles.py)
+derived from the media ID and original checksum,
+the text revision and its own annotation revision. Boxes use percentages
+of the full upright photo (`upright-percent-v1`).
+
+[Publication](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/fragmentarium/infrastructure/mongo_annotation_publication.py)
+rechecks the photo, fragment and previous set in one transaction. It
+commits the set, its changes to `cropped_sign_images` and the changelog
+entry together. A failed crop batch leaves the previous revision intact.
+
+#### Owned originals and displays
+
+The [`media_file_owner` index](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/media/infrastructure/media_indexes.py)
+covers `handle.mediaId` and `deleted` in `mediaFiles`.
+[Ownership checks](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/media/infrastructure/media_ownership.py)
+match a ready, undeleted owned record to its GridFS file by identity,
+handle, length and upload date.
+
+[Manifest imports](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/media/infrastructure/manifest_images.py)
+require a single frame and valid EXIF orientation for each `PHOTO`.
+Missing orientation defaults to upright. [Annotation readiness](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/media/application/media_runtime.py)
+requires an owned original with a checksum and at most 65,535 pixels
+per edge. The API validates bytes on use.
+
+Up to 40 MP, the original must fit within 128 MiB. The [owned display](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/media/application/media_store.py)
+must have its own checksum, preserve the aspect ratio and fit within
+5,120 pixels per edge and 14 MiB. Unless its representation equals the
+original, its `sourceChecksum` must match the original's SHA-256.
+
+#### Native tile generations
+
+Above 40 MP, annotation requires a published tile set from a JPEG original
+of at most 512 MP and 512 MiB. [`mediaTiles`](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/media/infrastructure/mongo_media_tiles.py)
+keys each publication by media ID and original checksum.
+The [publisher](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/media/infrastructure/tile_publication.py)
+checks every expected tile and the overview before publishing a generation.
+
+The [manifest fingerprint](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/media/infrastructure/tile_integrity.py)
+binds the key, generation, geometry and image hashes. Readers reject
+dimensions inconsistent with the original after orientation and verify
+each requested image against its SHA-256.
+
+For JPEGs tagged before the first scan, [ICC validation](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/media/infrastructure/tile_profile.py)
+checks segment completeness, profile length (up to 1 MiB), signature
+and tag ranges. It requires a three-component source and an RGB profile
+that LittleCMS can transform to sRGB. Color accuracy remains unverified.
+
+[Native PNG tiles](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/media/infrastructure/photo_tiles.py)
+and the [upright JPEG overview](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/media/infrastructure/photo_overview.py)
+retain the profile. The overview shrinks to fit 14 MiB at fixed JPEG
+quality and sampling while native resolution stays unchanged.
+[Crop and preview conversion](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/media/application/photo_color.py)
+uses sRGB for supported profiles and converts CMYK to RGB.
 
 ## Indexing
 
@@ -695,4 +766,4 @@ reversible. The general procedure:
 
 ## Last Reviewed
 
-2026-12-21
+2026-12-22

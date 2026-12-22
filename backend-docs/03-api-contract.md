@@ -1,7 +1,7 @@
 # API Contract
 
 Created: 2026-05-06
-Last Reviewed: 2026-12-21
+Last Reviewed: 2026-12-22
 
 ## Purpose
 
@@ -69,7 +69,7 @@ Three guard styles are used at the resource level:
 
 | Scope or guard | Routes |
 |---|---|
-| `annotate:fragments` | `POST /fragments/{number}/annotations` |
+| `annotate:fragments` | `POST /fragments/{number}/annotations` on master, both GET and POST for [media-bound sign annotations](#media-bound-sign-annotations) |
 | `create:proper_nouns` | `POST /words/create-proper-noun` |
 | `lemmatize:fragments` | `/fragments/{number}/collect-lemmas`, `/fragments/{number}/lemma-annotation`, `/fragments/{number}/lemmatization`, `/texts/{...}/chapters/{...}/lemmatization` |
 | `read:<folio>-folios` (dynamic) | `/folios/{name}/{number}`, `/fragments/{number}/pager/{folio_name}/{folio_number}` |
@@ -200,7 +200,7 @@ For a readable fragment, the [media resources](https://github.com/ElectronicBaby
 also check each item's access scopes. Lists and `mediaSummary` omit restricted
 items the caller cannot read. Requesting a binary for such an item returns
 HTTP 404. Binary responses are private and non-cacheable and never expose
-GridFS identifiers. SVG originals are attachment-only. The HTTP API is
+GridFS identifiers. SVG originals are attachment-only. The `/media` API is
 read-only and exposes no replacement or deletion routes.
 
 On master, `hasPhoto` reports legacy-photo availability independently of
@@ -214,6 +214,97 @@ The sources of truth are the
 [resources](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/master/ebl/media/web/resources.py).
 See [Operations](./05-operations.md#media-index-preparation-and-rollout) for
 index preparation, migration verification, and gallery activation.
+
+In API PR #869, [search rows](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/media/application/media_summary_dtos.py#L48-L68)
+preserve the selected primary. Use `mediaSummary.primary.thumbnail` when
+available. Otherwise, `mediaSummary.thumbnailMediaId` and
+`mediaSummary.thumbnail` identify the first readable item in fragment order
+with a small preview. Both fields are absent if none qualifies. Each item
+prefers a [stored small thumbnail](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/media/application/media_summary_dtos.py#L104-L125)
+over a published small JPEG. A medium preview alone does not qualify.
+
+## Media-bound Sign Annotations
+
+In API PR #869, GET and POST on [`/fragments/{number}/annotations`](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/fragmentarium/web/annotations.py)
+require `annotate:fragments` and the enabled media API. Disabling it returns
+HTTP 503. Responses are private, use `no-store` and vary by authorization.
+[Access checks](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/fragmentarium/application/annotation_target.py#L55-L92) return 403 for a denied
+fragment and 404 for a missing, unreadable or non-photo item.
+
+1. Select a `PHOTO` from `GET /media?fragment=K.1`. Check
+   [`representations.original.annotationReady`](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/media/application/media_schemas.py#L37-L74).
+   Originals up to 40 MP must fit in 128 MiB. Larger photographs require
+   verified native tiles, available for eligible JPEGs.
+2. Pass the item's `id` as `mediaId` and its checksum-backed
+   `representations.original.revision` as `revision` exactly once each on GET.
+   The default `generateAnnotations=false` reads saved rows. Set it to
+   `true` for unsaved proposals checked against the upright native image.
+3. Compare the returned `textRevision` with the fragment GET before editing.
+   A new set starts with `annotationRevision` zero and an empty list.
+4. POST the [complete set](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/fragmentarium/web/annotation_request_schema.py)
+   with `fragmentNumber` matching the path, `mediaId`, `revision`,
+   `textRevision`, integer `annotationRevision` and `annotations`. An empty
+   list clears the set. Use the [incremented annotation revision](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/fragmentarium/application/annotations_service.py#L210-L225)
+   for the next save.
+
+### Editing and save limits
+
+Edit only `geometry` and `data` in each [annotation row](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/fragmentarium/application/annotations_schema.py#L19-L74).
+Supply finite `x`, `y`, `width` and `height` percentages within the upright
+photo, with positive width and height. In `data`, include a unique nonempty
+`id`, a `value` and a `path`. Set `type` to match the token.
+A [linked path](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/fragmentarium/application/annotation_validation.py)
+contains up to 16 nonnegative integers and may occur once per photo.
+For a [linked `HasSign` token](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/fragmentarium/application/annotation_readings.py#L55-L60),
+supply a nonblank `data.signName` matching any explicit sign.
+Standalone boxes can share an empty path when their type permits it.
+
+[Interactive limits](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/fragmentarium/application/annotation_pixels.py#L25-L31) allow 4,096 rows.
+New, resized, moved or missing crops may use 2.5 million pixels each and
+32 million in total. Only encoded output exceeding 32 MiB can trigger a
+[split into up to four batches](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/fragmentarium/application/crop_stage.py#L32-L61). The server
+processes native crops in tile order and returns them in annotation order.
+All batches must succeed before the revision changes.
+
+- GET returns HTTP 400 for missing or repeated photo selectors. On POST,
+  [validation](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/fragmentarium/web/annotation_request_schema.py#L36-L48)
+  returns 400 when the only errors are missing top-level fields. Missing
+  row geometry, malformed input, unknown fields, duplicate links and
+  exceeded crop budgets return 422.
+- HTTP 409 can indicate a changed photo, text or annotation revision,
+  a linked value that no longer matches the text, unavailable source data
+  or a historical binding that needs review.
+  Reload the fragment and photograph and verify the binding before saving.
+- For busy detector or raster workers, wait for the HTTP 503
+  `Retry-After` delay before retrying.
+
+### Paging sign images
+
+Use `GET /signs/{sign_name}/images` for the overview or
+`GET /signs/{sign_name}/images/cluster/{cluster_id}` for a cluster.
+The [cluster request](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/signs/web/cropped_annotations.py) requires a
+`script` name or abbreviation. Omitting it returns 400.
+
+Start with `cursor=start`. Read `items` and URL-encode each non-null
+[`nextCursor`](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/fragmentarium/application/sign_image_page.py#L37-L73) as `cursor` with the same
+filters. Continue even after an empty page until `nextCursor` is null.
+Each [page](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/fragmentarium/application/cropped_annotations_service.py) rechecks visibility and
+allows up to 64 candidates and 16 MiB of base64 image data. Restart to see
+new results before the current position.
+
+With `centroids_only=true&include_unclustered=true`, the overview includes
+unclustered images and prefers a readable centroid per script and cluster.
+The [cursor reader](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/fragmentarium/infrastructure/sign_image_cursor.py)
+scans windows of 256 candidates, skipping hidden or missing members. A
+visible substitute retains its own `isCentroid` flag. The next window skips
+the represented cluster. Individual images follow photo order, keyed by
+fragment, photo and annotation. Availability and crop reads use the
+[MongoDB primary](https://github.com/ElectronicBabylonianLiterature/ebl-api/blob/f2a71e5023bc4adc3ad6d7cc68e96d7be00e5341/ebl/fragmentarium/infrastructure/cropped_sign_images_repository.py)
+to avoid skipping newly published crops during replication lag.
+
+Legacy clients can use `offset=0` and `nextOffset` separately. Mixing
+`offset` and `cursor` returns 422. Unpaged results remain arrays when
+small enough. Larger requests return 422 and require paging.
 
 ## Dictionary Lemma Lookup and Correction
 
@@ -320,4 +411,4 @@ When adding, removing, or modifying an endpoint:
 
 ## Last Reviewed
 
-2026-12-21
+2026-12-22
