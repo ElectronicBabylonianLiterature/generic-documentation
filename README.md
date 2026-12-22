@@ -1,7 +1,7 @@
 # Generic Documentation for eBL
 
 Created: 2026-04-21
-Last Reviewed: 2026-05-12
+Last Reviewed: 2026-12-22
 
 This repository collects technical and editorial documentation for the
 [Electronic Babylonian Library (eBL)](https://www.ebl.lmu.de/) platform.
